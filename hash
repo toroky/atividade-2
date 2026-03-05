@@ -1,0 +1,97 @@
+import hashlib
+import time
+import multiprocessing as mp
+import matplotlib.pyplot as plt
+
+def buscar_faixa(inicio, fim, alvo_hash):
+    """Procura a senha em um intervalo numérico específico."""
+    for i in range(inicio, fim):
+        # f"{i:09d}" garante que o número tenha 9 dígitos (ex: 000000123)
+        tentativa = f"{i:09d}".encode()
+        if hashlib.md5(tentativa).hexdigest() == alvo_hash:
+            return i
+    return None
+
+def rodar_experimento():
+    HASH_ALVO = "ca6ae33116b93e57b87810a27296fc36" # Hash da senha 123456789
+    LIMITE_BUSCA = 123456790  # Vamos testar até encontrar a senha exata
+    CONFIG_THREADS = [1, 2, 4, 8, 12]
+    
+    tempos_finais = {}
+
+    print(f"--- INICIANDO BENCHMARK DE FORÇA BRUTA ---")
+    print(f"Senha alvo: 123456789 | Hash: {HASH_ALVO}\n")
+
+    for n in CONFIG_THREADS:
+        print(f">> Rodando teste com {n} thread(s)... ", end="", flush=True)
+        
+        inicio_cronometro = time.time()
+        
+        # Divide o trabalho igualmente entre o número de threads (processos)
+        tamanho_do_bloco = LIMITE_BUSCA // n
+        intervalos = []
+        for i in range(n):
+            inicio = i * tamanho_do_bloco
+            # O último processo garante que cobrimos até o limite final
+            fim = LIMITE_BUSCA if i == n - 1 else (i + 1) * tamanho_do_bloco
+            intervalos.append((inicio, fim, HASH_ALVO))
+
+        # Cria o pool de processos para execução paralela
+        with mp.Pool(processes=n) as pool:
+            pool.starmap(buscar_faixa, intervalos)
+        
+        fim_cronometro = time.time()
+        tempo_gasto = fim_cronometro - inicio_cronometro
+        
+        tempos_finais[n] = tempo_gasto
+        print(f"Finalizado em {tempo_gasto:.4f}s")
+
+    return tempos_finais, CONFIG_THREADS
+
+def gerar_graficos_e_tabela(resultados, lista_n):
+    t_serial = resultados[1]
+    
+    # Cálculos de Speedup e Eficiência
+    speedups = [t_serial / resultados[n] for n in lista_n]
+    eficiencias = [speedups[i] / lista_n[i] for i in range(len(lista_n))]
+
+    # Exibição da Tabela de Dados
+    print("\n" + "="*62)
+    print(f"{'Threads (n)':<12} | {'Tempo (s)':<12} | {'Speedup (S)':<12} | {'Eficiência (E)':<12}")
+    print("-" * 62)
+    for i, n in enumerate(lista_n):
+        print(f"{n:<12} | {resultados[n]:<12.4f} | {speedups[i]:<12.2f} | {eficiencias[i]:<12.2f}")
+    print("="*62)
+
+    # Criação da visualização gráfica
+    try:
+        fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(14, 5))
+
+        # Gráfico de Speedup (S = T1 / Tn)
+        ax1.plot(lista_n, speedups, 'b-o', label='Speedup Real')
+        ax1.plot(lista_n, lista_n, 'g--', label='Speedup Ideal (Linear)')
+        ax1.set_title('Gráfico de Speedup')
+        ax1.set_xlabel('Quantidade de Threads')
+        ax1.set_ylabel('S(n)')
+        ax1.legend()
+        ax1.grid(True, alpha=0.3)
+
+        # Gráfico de Eficiência (E = S / n)
+        ax2.plot(lista_n, eficiencias, 'r-s', label='Eficiência Real')
+        ax2.axhline(y=1.0, color='gray', linestyle='--', label='Eficiência Ideal')
+        ax2.set_title('Gráfico de Eficiência')
+        ax2.set_xlabel('Quantidade de Threads')
+        ax2.set_ylabel('E(n)')
+        ax2.set_ylim(0, 1.2)
+        ax2.legend()
+        ax2.grid(True, alpha=0.3)
+
+        plt.tight_layout()
+        plt.show()
+    except:
+        print("\n[!] Erro ao gerar gráfico. Verifique se o 'matplotlib' está instalado.")
+
+if __name__ == "__main__":
+    # O bloco abaixo é obrigatório para rodar multiprocessing no Windows
+    dados_tempo, threads_usadas = rodar_experimento()
+    gerar_graficos_e_tabela(dados_tempo, threads_usadas)
